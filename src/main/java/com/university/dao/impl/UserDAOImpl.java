@@ -143,6 +143,52 @@ public class UserDAOImpl implements UserDAO {
     }
 
     @Override
+    public void changePassword(long userId, String currentPassword, String newPassword)
+            throws SQLException {
+        if (userId <= 0) throw new SQLException("A valid user ID is required");
+        if (currentPassword == null || currentPassword.isEmpty()) {
+            throw new SQLException("Current password is required");
+        }
+        if (newPassword == null || newPassword.isBlank()) {
+            throw new SQLException("New password is required");
+        }
+
+        try (Connection connection = DBConnection.getConnection()) {
+            connection.setAutoCommit(false);
+            try {
+                String storedHash;
+                try (PreparedStatement statement = connection.prepareStatement("""
+                        SELECT password_hash FROM users
+                        WHERE user_id = ? AND is_active = TRUE FOR UPDATE
+                        """)) {
+                    statement.setLong(1, userId);
+                    try (ResultSet result = statement.executeQuery()) {
+                        if (!result.next()) throw new SQLException("Active user not found: " + userId);
+                        storedHash = result.getString("password_hash");
+                    }
+                }
+                if (!PasswordUtil.verify(currentPassword, storedHash)) {
+                    throw new SQLException("Current password is incorrect");
+                }
+                try (PreparedStatement statement = connection.prepareStatement(
+                        "UPDATE users SET password_hash = ? WHERE user_id = ?")) {
+                    statement.setString(1, PasswordUtil.hash(newPassword));
+                    statement.setLong(2, userId);
+                    if (statement.executeUpdate() != 1) {
+                        throw new SQLException("Unable to update password for user: " + userId);
+                    }
+                }
+                connection.commit();
+            } catch (SQLException | RuntimeException e) {
+                connection.rollback();
+                throw e;
+            } finally {
+                connection.setAutoCommit(true);
+            }
+        }
+    }
+
+    @Override
     public int migrateLegacyPasswordHashes() throws SQLException {
         int migrated = 0;
         try (Connection connection = DBConnection.getConnection()) {

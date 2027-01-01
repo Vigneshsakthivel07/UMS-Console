@@ -13,6 +13,8 @@ import java.sql.SQLException;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class UserDAOIntegrationTest {
@@ -35,10 +37,17 @@ class UserDAOIntegrationTest {
             assertEquals(UserRole.ACCOUNTANT, account.role());
             assertTrue(account.active());
 
+            String changedPassword = "integration-test-new-password";
+            assertThrows(SQLException.class,
+                    () -> users.changePassword(account.userId(), "incorrect", changedPassword));
+            users.changePassword(account.userId(), password, changedPassword);
+            assertTrue(users.authenticate(username, changedPassword).isPresent());
+            assertFalse(users.authenticate(username, password).isPresent());
+
             users.setAccountActive(account.userId(), false);
-            assertTrue(users.authenticate(username, password).isEmpty());
+            assertTrue(users.authenticate(username, changedPassword).isEmpty());
             users.setAccountActive(account.userId(), true);
-            assertTrue(users.authenticate(username, password).isPresent());
+            assertTrue(users.authenticate(username, changedPassword).isPresent());
 
             insertLegacyUser(legacyUsername, "legacy-test-password");
             insertLegacyUser(placeholderUsername, "CHANGE_ME");

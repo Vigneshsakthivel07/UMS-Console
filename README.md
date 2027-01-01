@@ -18,6 +18,8 @@ prompted. Administrators can add additional admin and accountant accounts.
 Passwords are stored as BCrypt hashes. On startup, legacy unhashed passwords
 are migrated automatically; placeholder accounts are disabled and require
 recreation/reset. Back up the database before upgrading.
+Every role can change its password from its dashboard after confirming the
+current password.
 
 ## Build and run
 

@@ -64,7 +64,7 @@ public class UniversityApplication {
 
             switch (session.role()) {
                 case ADMIN -> administratorMenu(session);
-                case ACCOUNTANT -> accountantMenu();
+                case ACCOUNTANT -> accountantMenu(session);
                 case FACULTY -> facultyMenu(session);
                 case STUDENT -> studentMenu(session);
             }
@@ -106,6 +106,7 @@ public class UniversityApplication {
                 case "16" -> setAccountActive(session);
                 case "17" -> migrateLegacyPasswords();
                 case "18" -> listRefunds();
+                case "19" -> changePassword(session);
                 case "0" -> {
                     System.out.println("Goodbye!");
                     return;
@@ -137,10 +138,11 @@ public class UniversityApplication {
         System.out.println("16. Activate or deactivate user account");
         System.out.println("17. Migrate legacy password hashes");
         System.out.println("18. View payment refund ledger");
+        System.out.println("19. Change my password");
         System.out.println("0. Exit");
     }
 
-    private static void accountantMenu() {
+    private static void accountantMenu(AccountSession session) {
         while (true) {
             System.out.println("\n--- Accountant Dashboard ---");
             System.out.println("1. Create fee invoice");
@@ -150,6 +152,7 @@ public class UniversityApplication {
             System.out.println("5. Refund payment");
             System.out.println("6. Find payment by transaction reference");
             System.out.println("7. View payment refund ledger");
+            System.out.println("8. Change my password");
             System.out.println("0. Exit");
             switch (readLine("Choose an option")) {
                 case "1" -> createInvoice();
@@ -159,6 +162,7 @@ public class UniversityApplication {
                 case "5" -> refundPayment();
                 case "6" -> findPayment();
                 case "7" -> listRefunds();
+                case "8" -> changePassword(session);
                 case "0" -> { return; }
                 default -> System.out.println("Invalid option.");
             }
@@ -179,6 +183,7 @@ public class UniversityApplication {
             System.out.println("3. View fee invoices");
             System.out.println("4. View attendance");
             System.out.println("5. View exam results");
+            System.out.println("6. Change my password");
             System.out.println("0. Exit");
             switch (readLine("Choose an option")) {
                 case "1" -> System.out.println(student.get());
@@ -202,6 +207,7 @@ public class UniversityApplication {
                     if (results.isEmpty()) System.out.println("No examination results found.");
                     else results.forEach(System.out::println);
                 }
+                case "6" -> changePassword(session);
                 case "0" -> { return; }
                 default -> System.out.println("Invalid option.");
             }
@@ -210,7 +216,37 @@ public class UniversityApplication {
 
     private static void facultyMenu(AccountSession session) throws SQLException {
         FacultyProfile faculty = ACADEMICS.findFacultyByUserId(session.userId());
-        academicMenu(false, faculty.facultyId());
+        while (true) {
+            System.out.println("\n--- Faculty Dashboard ---");
+            System.out.println("1. Academic management");
+            System.out.println("2. Change my password");
+            System.out.println("0. Exit");
+            switch (readLine("Choose an option")) {
+                case "1" -> academicMenu(false, faculty.facultyId());
+                case "2" -> changePassword(session);
+                case "0" -> { return; }
+                default -> System.out.println("Invalid option.");
+            }
+        }
+    }
+
+    private static void changePassword(AccountSession session) {
+        changePassword(session.userId());
+    }
+
+    private static void changePassword(long userId) {
+        try {
+            String newPassword = readPassword("New password");
+            String confirmation = readPassword("Confirm new password");
+            if (!newPassword.equals(confirmation)) {
+                System.out.println("Passwords do not match.");
+                return;
+            }
+            USERS.changePassword(userId, readPassword("Current password"), newPassword);
+            System.out.println("Password changed.");
+        } catch (SQLException e) {
+            printDatabaseError(e);
+        }
     }
 
     private static void createAccountant() {
