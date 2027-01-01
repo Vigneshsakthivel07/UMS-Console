@@ -14,6 +14,8 @@ class PasswordUtilTest {
         String hash = PasswordUtil.hash(password);
 
         assertNotEquals(password, hash);
+        assertTrue(PasswordUtil.isBcryptHash(hash));
+        assertFalse(PasswordUtil.isBcryptHash("legacy-password"));
         assertTrue(PasswordUtil.verify(password, hash));
         assertFalse(PasswordUtil.verify("incorrect", hash));
     }

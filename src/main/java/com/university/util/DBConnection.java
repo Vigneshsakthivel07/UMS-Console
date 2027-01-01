@@ -24,14 +24,7 @@ public final class DBConnection {
                 .getClassLoader()
                 .getResourceAsStream(CONFIG_FILE)) {
 
-            if (input == null) {
-
-                throw new SQLException(
-                        "Database configuration file not found!"
-                );
-            }
-
-            properties.load(input);
+            if (input != null) properties.load(input);
 
         } catch (IOException e) {
 
@@ -40,16 +33,17 @@ public final class DBConnection {
             );
         }
 
-        String url = properties.getProperty("db.url");
-        String username = properties.getProperty("db.username");
-        String password = properties.getProperty("db.password");
-        String driver = properties.getProperty("db.driver");
+        String url = setting("DB_URL", "db.url", properties);
+        String username = setting("DB_USERNAME", "db.username", properties);
+        String password = setting("DB_PASSWORD", "db.password", properties);
+        String driver = setting("DB_DRIVER", "db.driver", properties);
 
         if (url == null || username == null ||
                 password == null || driver == null) {
 
             throw new SQLException(
-                    "Missing database configuration properties!"
+                    "Set DB_URL, DB_USERNAME, DB_PASSWORD, and DB_DRIVER, " +
+                            "or provide them in db.properties."
             );
         }
 
@@ -67,5 +61,11 @@ public final class DBConnection {
         return DriverManager.getConnection(
                 url, username, password
         );
+    }
+
+    private static String setting(String environmentKey, String propertyKey,
+                                  Properties properties) {
+        String value = System.getenv(environmentKey);
+        return value != null ? value : properties.getProperty(propertyKey);
     }
 }

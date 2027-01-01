@@ -56,6 +56,9 @@ class AcademicDAOIntegrationTest {
             facultyId = faculty.facultyId();
             facultyUserId = faculty.userId();
             assertEquals(department.name(), faculty.departmentName());
+            Department renamed = academics.updateDepartment(
+                    departmentId, "Integration Updated " + suffix, "U" + suffix);
+            assertEquals(renamed.name(), academics.findFacultyByUserId(facultyUserId).departmentName());
             UserDAO users = new UserDAOImpl();
             assertEquals(UserRole.FACULTY,
                     users.authenticate(faculty.username(), "faculty-test-password")
@@ -85,11 +88,16 @@ class AcademicDAOIntegrationTest {
                     "CRS-" + suffix, "Integration Course", 3, 10,
                     facultyId, departmentId);
             courseId = course.courseId();
-            assertEquals(department.name(), course.departmentName());
+            assertEquals(renamed.name(), course.departmentName());
+            assertTrue(academics.facultyOwnsCourse(facultyId, courseId));
+            academics.assignCourseFaculty(courseId, null);
+            assertTrue(!academics.facultyOwnsCourse(facultyId, courseId));
+            academics.assignCourseFaculty(courseId, facultyId);
 
             Enrollment enrollment = academics.enrollStudent(studentId, courseId, LocalDate.now());
             enrollmentId = enrollment.enrollmentId();
             assertEquals(1, academics.findEnrollmentsByStudent(studentId).size());
+            assertTrue(academics.facultyOwnsEnrollment(facultyId, enrollmentId));
 
             AttendanceEntry firstAttendance = academics.markAttendance(
                     enrollmentId, LocalDate.now(), AttendanceStatus.PRESENT);
@@ -102,6 +110,7 @@ class AcademicDAOIntegrationTest {
             Examination examination = academics.createExamination(
                     courseId, "Integration Exam", new BigDecimal("100.00"), LocalDate.now());
             examinationId = examination.examinationId();
+            assertTrue(academics.facultyOwnsExamination(facultyId, examinationId));
 
             ExamResult result = academics.recordResult(
                     examinationId, studentId, new BigDecimal("87.50"), "A");

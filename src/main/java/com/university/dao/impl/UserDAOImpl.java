@@ -143,6 +143,48 @@ public class UserDAOImpl implements UserDAO {
     }
 
     @Override
+    public int migrateLegacyPasswordHashes() throws SQLException {
+        int migrated = 0;
+        try (Connection connection = DBConnection.getConnection()) {
+            connection.setAutoCommit(false);
+            try (PreparedStatement query = connection.prepareStatement(
+                    "SELECT user_id, password_hash FROM users FOR UPDATE");
+                 ResultSet users = query.executeQuery();
+                 PreparedStatement update = connection.prepareStatement(
+                         "UPDATE users SET password_hash = ?, is_active = ? WHERE user_id = ?")) {
+                while (users.next()) {
+                    long userId = users.getLong("user_id");
+                    String oldValue = users.getString("password_hash");
+                    if (PasswordUtil.isBcryptHash(oldValue)) continue;
+
+                    boolean active = oldValue != null
+                            && !oldValue.isBlank()
+                            && !oldValue.equals("CHANGE_ME");
+                    String replacement = active
+                            ? PasswordUtil.hash(oldValue)
+                            : (oldValue == null || oldValue.isBlank() ? "RESET_REQUIRED" : oldValue);
+                    update.setString(1, replacement);
+                    update.setBoolean(2, active);
+                    update.setLong(3, userId);
+                    update.executeUpdate();
+                    if (!active) {
+                        updateProfileStatus(connection, "students", userId, false);
+                        updateProfileStatus(connection, "faculty", userId, false);
+                    }
+                    migrated++;
+                }
+                connection.commit();
+                return migrated;
+            } catch (SQLException | RuntimeException e) {
+                connection.rollback();
+                throw e;
+            } finally {
+                connection.setAutoCommit(true);
+            }
+        }
+    }
+
+    @Override
     public Optional<AccountSession> authenticate(String username, String password)
             throws SQLException {
         if (username == null || username.isBlank() || password == null) {
@@ -176,6 +218,16 @@ public class UserDAOImpl implements UserDAO {
             statement.setString(1, username.trim());
             statement.setString(2, PasswordUtil.hash(password));
             statement.setString(3, role.name());
+            statement.executeUpdate();
+        }
+    }
+
+    private void updateProfileStatus(Connection connection, String table,
+                                      long userId, boolean active) throws SQLException {
+        String sql = "UPDATE " + table + " SET is_active = ? WHERE user_id = ?";
+        try (PreparedStatement statement = connection.prepareStatement(sql)) {
+            statement.setBoolean(1, active);
+            statement.setLong(2, userId);
             statement.executeUpdate();
         }
     }

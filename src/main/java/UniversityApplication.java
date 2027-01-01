@@ -47,6 +47,10 @@ public class UniversityApplication {
         }
 
         try {
+            int migratedPasswords = USERS.migrateLegacyPasswordHashes();
+            if (migratedPasswords > 0) {
+                System.out.println("Migrated " + migratedPasswords + " legacy account(s).");
+            }
             if (!USERS.hasActiveAdmin()) {
                 System.out.println("No active administrator exists. Create the initial admin account.");
                 USERS.createFirstAdmin(readLine("Admin username"), readPassword("Admin password"));
@@ -60,7 +64,7 @@ public class UniversityApplication {
             switch (session.role()) {
                 case ADMIN -> administratorMenu(session);
                 case ACCOUNTANT -> accountantMenu();
-                case FACULTY -> academicMenu(false);
+                case FACULTY -> facultyMenu(session);
                 case STUDENT -> studentMenu(session);
             }
         } catch (SQLException e) {
@@ -94,11 +98,12 @@ public class UniversityApplication {
                 case "9" -> listInvoicePayments();
                 case "10" -> refundPayment();
                 case "11" -> findPayment();
-                case "12" -> academicMenu(true);
+                case "12" -> academicMenu(true, 0);
                 case "13" -> createAccountant();
                 case "14" -> createAdmin();
                 case "15" -> listAccounts();
                 case "16" -> setAccountActive(session);
+                case "17" -> migrateLegacyPasswords();
                 case "0" -> {
                     System.out.println("Goodbye!");
                     return;
@@ -128,6 +133,7 @@ public class UniversityApplication {
         System.out.println("14. Create admin account");
         System.out.println("15. List user accounts");
         System.out.println("16. Activate or deactivate user account");
+        System.out.println("17. Migrate legacy password hashes");
         System.out.println("0. Exit");
     }
 
@@ -197,6 +203,11 @@ public class UniversityApplication {
         }
     }
 
+    private static void facultyMenu(AccountSession session) throws SQLException {
+        FacultyProfile faculty = ACADEMICS.findFacultyByUserId(session.userId());
+        academicMenu(false, faculty.facultyId());
+    }
+
     private static void createAccountant() {
         try {
             USERS.createAccountantAccount(
@@ -236,6 +247,20 @@ public class UniversityApplication {
             boolean active = readLine("Set active? (y/n)").equalsIgnoreCase("y");
             USERS.setAccountActive(userId, active);
             System.out.println("Account status updated.");
+        } catch (SQLException e) {
+            printDatabaseError(e);
+        }
+    }
+
+    private static void migrateLegacyPasswords() {
+        if (!readLine("Hash legacy passwords and disable placeholder accounts? (y/n)")
+                .equalsIgnoreCase("y")) {
+            System.out.println("Password migration cancelled.");
+            return;
+        }
+        try {
+            int migrated = USERS.migrateLegacyPasswordHashes();
+            System.out.println("Migrated " + migrated + " legacy account(s).");
         } catch (SQLException e) {
             printDatabaseError(e);
         }
@@ -384,12 +409,12 @@ public class UniversityApplication {
         }
     }
 
-    private static void academicMenu(boolean administrator) {
+    private static void academicMenu(boolean administrator, long facultyId) {
         while (true) {
             System.out.println("\n--- Academic Management ---");
             if (administrator) {
                 System.out.println("1. Create department");
-                System.out.println("2. List departments");
+                System.out.println("2. Edit department");
                 System.out.println("3. Add faculty member");
                 System.out.println("4. List faculty");
                 System.out.println("5. Create course");
@@ -398,8 +423,9 @@ public class UniversityApplication {
                 System.out.println("8. List student enrollments");
                 System.out.println("9. Change enrollment status");
                 System.out.println("17. Change course active status");
-            }
-            if (!administrator) System.out.println("6. List courses");
+                System.out.println("20. Edit faculty profile");
+                System.out.println("21. Assign course faculty");
+            } else System.out.println("6. List assigned courses");
             System.out.println("10. Mark attendance");
             System.out.println("11. List enrollment attendance");
             System.out.println("12. Create examination");
@@ -408,26 +434,30 @@ public class UniversityApplication {
             System.out.println("15. List examination results");
             System.out.println("16. Publish examination");
             System.out.println("18. List course enrollments");
+            if (administrator) System.out.println("19. List departments");
             System.out.println("0. Back");
             switch (readLine("Choose an option")) {
                 case "1" -> { if (administrator) createDepartment(); else denyAccess(); }
-                case "2" -> { if (administrator) listDepartments(); else denyAccess(); }
+                case "2" -> { if (administrator) updateDepartment(); else denyAccess(); }
                 case "3" -> { if (administrator) createFaculty(); else denyAccess(); }
                 case "4" -> { if (administrator) listFaculty(); else denyAccess(); }
                 case "5" -> { if (administrator) createCourse(); else denyAccess(); }
-                case "6" -> listCourses();
+                case "6" -> { if (administrator) listCourses(); else listFacultyCourses(facultyId); }
                 case "7" -> { if (administrator) enrollStudent(); else denyAccess(); }
                 case "8" -> { if (administrator) listStudentEnrollments(); else denyAccess(); }
                 case "9" -> { if (administrator) changeEnrollmentStatus(); else denyAccess(); }
-                case "10" -> markAttendance();
-                case "11" -> listAttendance();
-                case "12" -> createExamination();
-                case "13" -> listExaminations();
-                case "14" -> recordExamResult();
-                case "15" -> listExamResults();
-                case "16" -> publishExamination();
+                case "10" -> markAttendance(administrator, facultyId);
+                case "11" -> listAttendance(administrator, facultyId);
+                case "12" -> createExamination(administrator, facultyId);
+                case "13" -> listExaminations(administrator, facultyId);
+                case "14" -> recordExamResult(administrator, facultyId);
+                case "15" -> listExamResults(administrator, facultyId);
+                case "16" -> publishExamination(administrator, facultyId);
                 case "17" -> { if (administrator) setCourseStatus(); else denyAccess(); }
-                case "18" -> listCourseEnrollments();
+                case "18" -> listCourseEnrollments(administrator, facultyId);
+                case "19" -> { if (administrator) listDepartments(); else denyAccess(); }
+                case "20" -> { if (administrator) updateFaculty(); else denyAccess(); }
+                case "21" -> { if (administrator) assignCourseFaculty(); else denyAccess(); }
                 case "0" -> { return; }
                 default -> System.out.println("Invalid option.");
             }
@@ -454,6 +484,18 @@ public class UniversityApplication {
         }
     }
 
+    private static void updateDepartment() {
+        try {
+            long departmentId = readLong("Department ID");
+            Department department = ACADEMICS.updateDepartment(
+                    departmentId, readLine("New department name"),
+                    readLine("New department code"));
+            System.out.println("Department updated: " + department);
+        } catch (SQLException e) {
+            printDatabaseError(e);
+        }
+    }
+
     private static void createFaculty() {
         try {
             FacultyProfile faculty = ACADEMICS.createFaculty(
@@ -463,6 +505,30 @@ public class UniversityApplication {
             System.out.println("Faculty member created: " + faculty);
         } catch (SQLException e) {
             printDatabaseError(e);
+        }
+    }
+
+    private static void updateFaculty() {
+        try {
+            FacultyProfile faculty = ACADEMICS.updateFaculty(
+                    readLong("Faculty ID"), readLine("Employee code"),
+                    readLine("Full name"), readLine("Email"),
+                    readLong("Department ID"));
+            System.out.println("Faculty updated: " + faculty);
+        } catch (SQLException e) {
+            printDatabaseError(e);
+        }
+    }
+
+    private static void assignCourseFaculty() {
+        try {
+            long courseId = readLong("Course ID");
+            String facultyText = readLine("Faculty ID (blank to unassign)");
+            Long facultyId = facultyText.isBlank() ? null : Long.valueOf(facultyText);
+            ACADEMICS.assignCourseFaculty(courseId, facultyId);
+            System.out.println("Course faculty assignment updated.");
+        } catch (SQLException | NumberFormatException e) {
+            System.err.println("Unable to assign course: " + e.getMessage());
         }
     }
 
@@ -495,6 +561,19 @@ public class UniversityApplication {
         try {
             List<Course> courses = ACADEMICS.findAllCourses();
             if (courses.isEmpty()) System.out.println("No courses found.");
+            else courses.forEach(System.out::println);
+        } catch (SQLException e) {
+            printDatabaseError(e);
+        }
+    }
+
+    private static void listFacultyCourses(long facultyId) {
+        try {
+            List<Course> courses = ACADEMICS.findAllCourses().stream()
+                    .filter(course -> course.facultyId() != null
+                            && course.facultyId() == facultyId)
+                    .toList();
+            if (courses.isEmpty()) System.out.println("No assigned courses found.");
             else courses.forEach(System.out::println);
         } catch (SQLException e) {
             printDatabaseError(e);
@@ -534,10 +613,14 @@ public class UniversityApplication {
         }
     }
 
-    private static void listCourseEnrollments() {
+    private static void listCourseEnrollments(boolean administrator, long facultyId) {
         try {
-            List<Enrollment> enrollments =
-                    ACADEMICS.findEnrollmentsByCourse(readLong("Course ID"));
+            long courseId = readLong("Course ID");
+            if (!administrator && !ACADEMICS.facultyOwnsCourse(facultyId, courseId)) {
+                denyAccess();
+                return;
+            }
+            List<Enrollment> enrollments = ACADEMICS.findEnrollmentsByCourse(courseId);
             if (enrollments.isEmpty()) System.out.println("No enrollments found.");
             else enrollments.forEach(System.out::println);
         } catch (SQLException e) {
@@ -557,9 +640,13 @@ public class UniversityApplication {
         }
     }
 
-    private static void markAttendance() {
+    private static void markAttendance(boolean administrator, long facultyId) {
         try {
             long enrollmentId = readLong("Enrollment ID");
+            if (!administrator && !ACADEMICS.facultyOwnsEnrollment(facultyId, enrollmentId)) {
+                denyAccess();
+                return;
+            }
             LocalDate date = readDate("Attendance date (YYYY-MM-DD)");
             AttendanceStatus status = AttendanceStatus.valueOf(
                     readLine("Attendance (PRESENT or ABSENT)").toUpperCase());
@@ -570,10 +657,14 @@ public class UniversityApplication {
         }
     }
 
-    private static void listAttendance() {
+    private static void listAttendance(boolean administrator, long facultyId) {
         try {
-            List<AttendanceEntry> attendance =
-                    ACADEMICS.findAttendanceByEnrollment(readLong("Enrollment ID"));
+            long enrollmentId = readLong("Enrollment ID");
+            if (!administrator && !ACADEMICS.facultyOwnsEnrollment(facultyId, enrollmentId)) {
+                denyAccess();
+                return;
+            }
+            List<AttendanceEntry> attendance = ACADEMICS.findAttendanceByEnrollment(enrollmentId);
             if (attendance.isEmpty()) System.out.println("No attendance records found.");
             else attendance.forEach(System.out::println);
         } catch (SQLException e) {
@@ -581,10 +672,15 @@ public class UniversityApplication {
         }
     }
 
-    private static void createExamination() {
+    private static void createExamination(boolean administrator, long facultyId) {
         try {
+            long courseId = readLong("Course ID");
+            if (!administrator && !ACADEMICS.facultyOwnsCourse(facultyId, courseId)) {
+                denyAccess();
+                return;
+            }
             Examination examination = ACADEMICS.createExamination(
-                    readLong("Course ID"), readLine("Examination name"),
+                    courseId, readLine("Examination name"),
                     readAmount("Maximum marks"),
                     readDate("Examination date (YYYY-MM-DD)"));
             System.out.println("Examination created: " + examination);
@@ -593,10 +689,14 @@ public class UniversityApplication {
         }
     }
 
-    private static void listExaminations() {
+    private static void listExaminations(boolean administrator, long facultyId) {
         try {
-            List<Examination> examinations =
-                    ACADEMICS.findExaminationsByCourse(readLong("Course ID"));
+            long courseId = readLong("Course ID");
+            if (!administrator && !ACADEMICS.facultyOwnsCourse(facultyId, courseId)) {
+                denyAccess();
+                return;
+            }
+            List<Examination> examinations = ACADEMICS.findExaminationsByCourse(courseId);
             if (examinations.isEmpty()) System.out.println("No examinations found.");
             else examinations.forEach(System.out::println);
         } catch (SQLException e) {
@@ -604,11 +704,16 @@ public class UniversityApplication {
         }
     }
 
-    private static void recordExamResult() {
+    private static void recordExamResult(boolean administrator, long facultyId) {
         try {
+            long examinationId = readLong("Examination ID");
+            if (!administrator && !ACADEMICS.facultyOwnsExamination(facultyId, examinationId)) {
+                denyAccess();
+                return;
+            }
             String grade = readLine("Grade (optional)");
             ExamResult result = ACADEMICS.recordResult(
-                    readLong("Examination ID"), readLong("Student ID"),
+                    examinationId, readLong("Student ID"),
                     readAmountAllowZero("Marks obtained"),
                     grade.isBlank() ? null : grade);
             System.out.println("Exam result saved: " + result);
@@ -617,10 +722,14 @@ public class UniversityApplication {
         }
     }
 
-    private static void listExamResults() {
+    private static void listExamResults(boolean administrator, long facultyId) {
         try {
-            List<ExamResult> results =
-                    ACADEMICS.findResultsByExamination(readLong("Examination ID"));
+            long examinationId = readLong("Examination ID");
+            if (!administrator && !ACADEMICS.facultyOwnsExamination(facultyId, examinationId)) {
+                denyAccess();
+                return;
+            }
+            List<ExamResult> results = ACADEMICS.findResultsByExamination(examinationId);
             if (results.isEmpty()) System.out.println("No examination results found.");
             else results.forEach(System.out::println);
         } catch (SQLException e) {
@@ -628,9 +737,14 @@ public class UniversityApplication {
         }
     }
 
-    private static void publishExamination() {
+    private static void publishExamination(boolean administrator, long facultyId) {
         try {
-            ACADEMICS.publishExamination(readLong("Examination ID"));
+            long examinationId = readLong("Examination ID");
+            if (!administrator && !ACADEMICS.facultyOwnsExamination(facultyId, examinationId)) {
+                denyAccess();
+                return;
+            }
+            ACADEMICS.publishExamination(examinationId);
             System.out.println("Examination published.");
         } catch (SQLException e) {
             printDatabaseError(e);

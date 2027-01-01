@@ -24,4 +24,9 @@ public final class PasswordUtil {
             return false;
         }
     }
+
+    public static boolean isBcryptHash(String value) {
+        return value != null
+                && value.matches("^\\$2[aby]\\$\\d{2}\\$[./A-Za-z0-9]{53}$");
+    }
 }

@@ -61,6 +61,29 @@ public class AcademicDAOImpl implements AcademicDAO {
     }
 
     @Override
+    public Department updateDepartment(long departmentId, String name, String code)
+            throws SQLException {
+        if (departmentId <= 0) throw new SQLException("A valid department ID is required");
+        requireText(name, "Department name");
+        requireText(code, "Department code");
+        String normalizedCode = code.trim().toUpperCase();
+        try (Connection connection = DBConnection.getConnection();
+             PreparedStatement statement = connection.prepareStatement("""
+                     UPDATE departments
+                     SET department_name = ?, department_code = ?
+                     WHERE department_id = ?
+                     """)) {
+            statement.setString(1, name.trim());
+            statement.setString(2, normalizedCode);
+            statement.setLong(3, departmentId);
+            if (statement.executeUpdate() != 1) {
+                throw new SQLException("Department not found: " + departmentId);
+            }
+        }
+        return new Department(departmentId, name.trim(), normalizedCode);
+    }
+
+    @Override
     public FacultyProfile createFaculty(String username, String password,
                                         String employeeCode, String fullName,
                                         String email, long departmentId) throws SQLException {
@@ -147,6 +170,88 @@ public class AcademicDAOImpl implements AcademicDAO {
     }
 
     @Override
+    public FacultyProfile updateFaculty(long facultyId, String employeeCode,
+                                        String fullName, String email,
+                                        long departmentId) throws SQLException {
+        if (facultyId <= 0) throw new SQLException("A valid faculty ID is required");
+        requireText(employeeCode, "Employee code");
+        requireText(fullName, "Faculty name");
+        requireText(email, "Faculty email");
+        if (departmentId <= 0) throw new SQLException("A valid department ID is required");
+        try (Connection connection = DBConnection.getConnection();
+             PreparedStatement statement = connection.prepareStatement("""
+                     UPDATE faculty
+                     SET employee_code = ?, full_name = ?, email = ?, department_id = ?
+                     WHERE faculty_id = ?
+                     """)) {
+            statement.setString(1, employeeCode.trim());
+            statement.setString(2, fullName.trim());
+            statement.setString(3, email.trim());
+            statement.setLong(4, departmentId);
+            statement.setLong(5, facultyId);
+            if (statement.executeUpdate() != 1) {
+                throw new SQLException("Faculty profile not found: " + facultyId);
+            }
+        }
+        return findAllFaculty().stream()
+                .filter(faculty -> faculty.facultyId() == facultyId)
+                .findFirst()
+                .orElseThrow(() -> new SQLException("Faculty profile update could not be reloaded"));
+    }
+
+    @Override
+    public FacultyProfile findFacultyByUserId(long userId) throws SQLException {
+        String sql = """
+                SELECT f.faculty_id, f.user_id, u.username, f.employee_code,
+                       f.full_name, f.email, f.department_id, d.department_name,
+                       f.is_active
+                FROM faculty f
+                JOIN users u ON u.user_id = f.user_id
+                JOIN departments d ON d.department_id = f.department_id
+                WHERE f.user_id = ?
+                """;
+        try (Connection connection = DBConnection.getConnection();
+             PreparedStatement statement = connection.prepareStatement(sql)) {
+            statement.setLong(1, userId);
+            try (ResultSet result = statement.executeQuery()) {
+                if (!result.next()) throw new SQLException("Faculty profile not found");
+                return new FacultyProfile(
+                        result.getLong("faculty_id"), result.getLong("user_id"),
+                        result.getString("username"), result.getString("employee_code"),
+                        result.getString("full_name"), result.getString("email"),
+                        result.getLong("department_id"), result.getString("department_name"),
+                        result.getBoolean("is_active"));
+            }
+        }
+    }
+
+    @Override
+    public boolean facultyOwnsCourse(long facultyId, long courseId) throws SQLException {
+        return exists("SELECT 1 FROM courses WHERE faculty_id = ? AND course_id = ?",
+                facultyId, courseId);
+    }
+
+    @Override
+    public boolean facultyOwnsEnrollment(long facultyId, long enrollmentId)
+            throws SQLException {
+        return exists("""
+                SELECT 1 FROM course_enrollments e
+                JOIN courses c ON c.course_id = e.course_id
+                WHERE c.faculty_id = ? AND e.enrollment_id = ?
+                """, facultyId, enrollmentId);
+    }
+
+    @Override
+    public boolean facultyOwnsExamination(long facultyId, long examinationId)
+            throws SQLException {
+        return exists("""
+                SELECT 1 FROM examinations e
+                JOIN courses c ON c.course_id = e.course_id
+                WHERE c.faculty_id = ? AND e.examination_id = ?
+                """, facultyId, examinationId);
+    }
+
+    @Override
     public Course createCourse(String code, String name, int credits,
                                int maxCapacity, Long facultyId,
                                long departmentId) throws SQLException {
@@ -208,6 +313,22 @@ public class AcademicDAOImpl implements AcademicDAO {
             }
         }
         return courses;
+    }
+
+    @Override
+    public void assignCourseFaculty(long courseId, Long facultyId) throws SQLException {
+        if (courseId <= 0) throw new SQLException("A valid course ID is required");
+        try (Connection connection = DBConnection.getConnection();
+             PreparedStatement statement = connection.prepareStatement(
+                     "UPDATE courses SET faculty_id = ? WHERE course_id = ?")) {
+            if (facultyId == null || facultyId <= 0) {
+                statement.setNull(1, java.sql.Types.BIGINT);
+            } else {
+                statement.setLong(1, facultyId);
+            }
+            statement.setLong(2, courseId);
+            if (statement.executeUpdate() != 1) throw new SQLException("Course not found: " + courseId);
+        }
     }
 
     @Override
@@ -746,5 +867,16 @@ public class AcademicDAOImpl implements AcademicDAO {
 
     private void requireText(String value, String label) throws SQLException {
         if (value == null || value.isBlank()) throw new SQLException(label + " is required");
+    }
+
+    private boolean exists(String sql, long firstId, long secondId) throws SQLException {
+        try (Connection connection = DBConnection.getConnection();
+             PreparedStatement statement = connection.prepareStatement(sql)) {
+            statement.setLong(1, firstId);
+            statement.setLong(2, secondId);
+            try (ResultSet result = statement.executeQuery()) {
+                return result.next();
+            }
+        }
     }
 }

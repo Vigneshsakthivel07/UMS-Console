@@ -21,17 +21,36 @@ public interface AcademicDAO {
 
     List<Department> findAllDepartments() throws SQLException;
 
+    Department updateDepartment(long departmentId, String name, String code)
+            throws SQLException;
+
     FacultyProfile createFaculty(String username, String password,
                                  String employeeCode, String fullName,
                                  String email, long departmentId) throws SQLException;
 
     List<FacultyProfile> findAllFaculty() throws SQLException;
 
+    FacultyProfile updateFaculty(long facultyId, String employeeCode,
+                                 String fullName, String email,
+                                 long departmentId) throws SQLException;
+
+    FacultyProfile findFacultyByUserId(long userId) throws SQLException;
+
+    boolean facultyOwnsCourse(long facultyId, long courseId) throws SQLException;
+
+    boolean facultyOwnsEnrollment(long facultyId, long enrollmentId)
+            throws SQLException;
+
+    boolean facultyOwnsExamination(long facultyId, long examinationId)
+            throws SQLException;
+
     Course createCourse(String code, String name, int credits,
                         int maxCapacity, Long facultyId,
                         long departmentId) throws SQLException;
 
     List<Course> findAllCourses() throws SQLException;
+
+    void assignCourseFaculty(long courseId, Long facultyId) throws SQLException;
 
     void setCourseStatus(long courseId, boolean active) throws SQLException;
 

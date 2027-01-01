@@ -245,9 +245,11 @@ public class StudentDAOImpl implements StudentDAO {
     }
 
     private long resolveDepartment(Connection con, Student student) throws SQLException {
-        if (student.getDepartmentId() > 0) return student.getDepartmentId();
         String name = student.getDepartment();
-        if (name == null || name.isBlank()) throw new SQLException("Student department is required");
+        if (name == null || name.isBlank()) {
+            if (student.getDepartmentId() > 0) return student.getDepartmentId();
+            throw new SQLException("Student department is required");
+        }
 
         try (PreparedStatement ps = con.prepareStatement(
                 "SELECT department_id FROM departments WHERE department_name = ? OR department_code = ?")) {

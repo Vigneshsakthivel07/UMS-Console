@@ -20,6 +20,8 @@ public interface UserDAO {
 
     void setAccountActive(long userId, boolean active) throws SQLException;
 
+    int migrateLegacyPasswordHashes() throws SQLException;
+
     Optional<AccountSession> authenticate(String username, String password)
             throws SQLException;
 }
