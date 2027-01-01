@@ -3,6 +3,7 @@ package com.university.dao.impl;
 import com.university.dao.StudentDAO;
 import com.university.model.Student;
 import com.university.util.DBConnection;
+import com.university.util.PasswordUtil;
 
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -28,6 +29,7 @@ public class StudentDAOImpl implements StudentDAO {
     @Override
     public boolean save(Student student) throws SQLException {
         validateStudent(student);
+        student.setPasswordHash(PasswordUtil.hash(student.getPasswordHash()));
 
         try (Connection con = DBConnection.getConnection()) {
             con.setAutoCommit(false);
@@ -40,7 +42,7 @@ public class StudentDAOImpl implements StudentDAO {
                         "INSERT INTO users (username, password_hash, role, is_active) VALUES (?, ?, 'STUDENT', ?)",
                         Statement.RETURN_GENERATED_KEYS)) {
                     ps.setString(1, student.getUsername());
-                    ps.setString(2, passwordHash(student));
+                    ps.setString(2, student.getPasswordHash());
                     ps.setBoolean(3, student.isActive());
                     ps.executeUpdate();
                     try (ResultSet keys = ps.getGeneratedKeys()) {
@@ -93,11 +95,10 @@ public class StudentDAOImpl implements StudentDAO {
                 student.setDepartmentId(departmentId);
 
                 try (PreparedStatement ps = con.prepareStatement(
-                        "UPDATE users SET username = ?, password_hash = ?, is_active = ? WHERE user_id = ?")) {
+                        "UPDATE users SET username = ?, is_active = ? WHERE user_id = ?")) {
                     ps.setString(1, student.getUsername());
-                    ps.setString(2, passwordHash(student));
-                    ps.setBoolean(3, student.isActive());
-                    ps.setLong(4, student.getUserId());
+                    ps.setBoolean(2, student.isActive());
+                    ps.setLong(3, student.getUserId());
                     ps.executeUpdate();
                 }
 
@@ -159,6 +160,11 @@ public class StudentDAOImpl implements StudentDAO {
     @Override
     public Optional<Student> findByUsername(String username) throws SQLException {
         return queryOne(SELECT_STUDENT + " WHERE u.username = ?", username);
+    }
+
+    @Override
+    public Optional<Student> findByUserId(long userId) throws SQLException {
+        return queryOne(SELECT_STUDENT + " WHERE u.user_id = ?", userId);
     }
 
     @Override
@@ -293,6 +299,8 @@ public class StudentDAOImpl implements StudentDAO {
         if (student == null) throw new SQLException("Student is required");
         if (student.getUsername() == null || student.getUsername().isBlank())
             throw new SQLException("Student username is required");
+        if (student.getPasswordHash() == null || student.getPasswordHash().isBlank())
+            throw new SQLException("Student password is required");
         if (student.getRegisterNumber() == null || student.getRegisterNumber().isBlank())
             throw new SQLException("Register number is required");
         if (student.getFullName() == null || student.getFullName().isBlank())
@@ -303,9 +311,4 @@ public class StudentDAOImpl implements StudentDAO {
             throw new SQLException("Academic year must be between 1 and 6");
     }
 
-    private String passwordHash(Student student) {
-        return student.getPasswordHash() == null || student.getPasswordHash().isBlank()
-                ? "CHANGE_ME"
-                : student.getPasswordHash();
-    }
 }

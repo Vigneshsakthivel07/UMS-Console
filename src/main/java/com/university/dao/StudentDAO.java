@@ -12,6 +12,9 @@ public interface StudentDAO
     Optional<Student> findByUsername(String username)
             throws SQLException;
 
+    Optional<Student> findByUserId(long userId)
+            throws SQLException;
+
     List<Student> findByDepartment(String department)
             throws SQLException;
 

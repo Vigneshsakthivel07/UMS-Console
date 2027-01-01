@@ -5,6 +5,7 @@ import com.university.model.Payment;
 
 import java.sql.SQLException;
 import java.util.List;
+import java.util.Optional;
 
 public interface AccountantDAO {
 
@@ -17,4 +18,9 @@ public interface AccountantDAO {
 
     List<Payment> findPaymentsByInvoiceId(long invoiceId)
             throws SQLException;
+
+    Optional<Payment> findPaymentByTransactionReference(String reference)
+            throws SQLException;
+
+    Payment refundPayment(long paymentId) throws SQLException;
 }

@@ -16,6 +16,7 @@ import java.sql.Statement;
 import java.sql.Timestamp;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 
 public class AccountantDAOImpl implements AccountantDAO {
 
@@ -146,6 +147,114 @@ public class AccountantDAOImpl implements AccountantDAO {
             }
         }
         return payments;
+    }
+
+    @Override
+    public Optional<Payment> findPaymentByTransactionReference(String reference)
+            throws SQLException {
+        if (reference == null || reference.isBlank()) {
+            throw new SQLException("Transaction reference is required");
+        }
+        String sql = """
+                SELECT payment_id, invoice_id, transaction_reference, amount,
+                       payment_method, payment_date, payment_status
+                FROM payments
+                WHERE transaction_reference = ?
+                """;
+        try (Connection connection = DBConnection.getConnection();
+             PreparedStatement statement = connection.prepareStatement(sql)) {
+            statement.setString(1, reference.trim());
+            try (ResultSet result = statement.executeQuery()) {
+                return result.next() ? Optional.of(mapPayment(result)) : Optional.empty();
+            }
+        }
+    }
+
+    @Override
+    public Payment refundPayment(long paymentId) throws SQLException {
+        if (paymentId <= 0) throw new SQLException("A valid payment ID is required");
+
+        try (Connection connection = DBConnection.getConnection()) {
+            connection.setAutoCommit(false);
+            try {
+                long invoiceId;
+                try (PreparedStatement statement = connection.prepareStatement(
+                        "SELECT invoice_id FROM payments WHERE payment_id = ?")) {
+                    statement.setLong(1, paymentId);
+                    try (ResultSet result = statement.executeQuery()) {
+                        if (!result.next()) throw new SQLException("Payment not found: " + paymentId);
+                        invoiceId = result.getLong("invoice_id");
+                    }
+                }
+
+                BigDecimal invoiceTotal;
+                BigDecimal invoicePaid;
+                try (PreparedStatement statement = connection.prepareStatement(
+                        "SELECT total_amount, paid_amount FROM fee_invoices WHERE invoice_id = ? FOR UPDATE")) {
+                    statement.setLong(1, invoiceId);
+                    try (ResultSet result = statement.executeQuery()) {
+                        if (!result.next()) throw new SQLException("Invoice not found: " + invoiceId);
+                        invoiceTotal = result.getBigDecimal("total_amount");
+                        invoicePaid = result.getBigDecimal("paid_amount");
+                    }
+                }
+
+                Payment payment;
+                try (PreparedStatement statement = connection.prepareStatement("""
+                        SELECT payment_id, invoice_id, transaction_reference, amount,
+                               payment_method, payment_date, payment_status
+                        FROM payments
+                        WHERE payment_id = ?
+                        FOR UPDATE
+                        """)) {
+                    statement.setLong(1, paymentId);
+                    try (ResultSet result = statement.executeQuery()) {
+                        if (!result.next()) throw new SQLException("Payment not found: " + paymentId);
+                        payment = mapPayment(result);
+                    }
+                }
+                if (payment.getStatus() != PaymentStatus.SUCCESS) {
+                    throw new SQLException("Only successful payments can be refunded");
+                }
+
+                BigDecimal refundedBalance = invoicePaid.subtract(payment.getAmount());
+                if (refundedBalance.signum() < 0 || refundedBalance.compareTo(invoiceTotal) > 0) {
+                    throw new SQLException("Invoice balance is inconsistent; refund was not processed");
+                }
+
+                try (PreparedStatement statement = connection.prepareStatement(
+                        "UPDATE payments SET payment_status = 'REFUNDED' WHERE payment_id = ? AND payment_status = 'SUCCESS'")) {
+                    statement.setLong(1, paymentId);
+                    if (statement.executeUpdate() != 1) {
+                        throw new SQLException("Payment status changed; refund was not processed");
+                    }
+                }
+
+                InvoiceStatus invoiceStatus = refundedBalance.signum() == 0
+                        ? InvoiceStatus.PENDING : InvoiceStatus.PARTIAL;
+                try (PreparedStatement statement = connection.prepareStatement("""
+                        UPDATE fee_invoices
+                        SET paid_amount = ?, invoice_status = ?
+                        WHERE invoice_id = ?
+                        """)) {
+                    statement.setBigDecimal(1, refundedBalance);
+                    statement.setString(2, invoiceStatus.name());
+                    statement.setLong(3, invoiceId);
+                    if (statement.executeUpdate() != 1) {
+                        throw new SQLException("Invoice balance could not be updated");
+                    }
+                }
+
+                connection.commit();
+                payment.setStatus(PaymentStatus.REFUNDED);
+                return payment;
+            } catch (SQLException | RuntimeException e) {
+                connection.rollback();
+                throw e;
+            } finally {
+                connection.setAutoCommit(true);
+            }
+        }
     }
 
     private FeeInvoice mapInvoice(ResultSet result) throws SQLException {

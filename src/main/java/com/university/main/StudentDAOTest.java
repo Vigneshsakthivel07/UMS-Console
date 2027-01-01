@@ -22,6 +22,7 @@ public class StudentDAOTest {
 
         student.setRegisterNumber("IT" + suffix);
         student.setFullName("Student User");
+        student.setPasswordHash("test-password");
         student.setEmail(suffix + "@example.com");
         student.setPhone("9876543210");
         student.setDepartment("IT");
