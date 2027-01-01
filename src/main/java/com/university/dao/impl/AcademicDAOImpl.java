@@ -12,6 +12,7 @@ import com.university.model.ExamResult;
 import com.university.model.Examination;
 import com.university.model.FacultyProfile;
 import com.university.util.DBConnection;
+import com.university.util.GradeScale;
 import com.university.util.PasswordUtil;
 
 import java.math.BigDecimal;
@@ -704,6 +705,15 @@ public class AcademicDAOImpl implements AcademicDAO {
                 }
                 if (marks.compareTo(maximumMarks) > 0) {
                     throw new SQLException("Marks cannot exceed the examination maximum");
+                }
+                if (grade == null || grade.isBlank()) {
+                    try {
+                        grade = GradeScale.gradeFor(marks, maximumMarks);
+                    } catch (IllegalArgumentException | IllegalStateException e) {
+                        throw new SQLException("Unable to calculate grade: " + e.getMessage(), e);
+                    }
+                } else if (grade.length() > 5) {
+                    throw new SQLException("Grade cannot exceed five characters");
                 }
                 try (PreparedStatement statement = connection.prepareStatement("""
                         SELECT 1 FROM course_enrollments

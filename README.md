@@ -35,5 +35,8 @@ mvn -Dacademic.integration=true -Daccounting.integration=true -Duser.integration
 ```
 
 Payments are recorded by staff; no payment-provider integration or partial
-refund ledger is configured. Exam grades are entered explicitly because no
-institutional grade bands are defined.
+refund gateway is configured. Partial staff-recorded refunds use the refund
+ledger; run `src/main/resources/migrations/V2__payment_refunds.sql` on existing
+databases. Exam grades can be entered explicitly or calculated using
+`UMS_GRADE_BANDS` (for example `90:A,80:B,70:C,60:D,0:F`); set the cutoffs to
+the institution's approved scale before enabling automatic grades.

@@ -19,6 +19,7 @@ import com.university.model.Examination;
 import com.university.model.FacultyProfile;
 import com.university.model.FeeInvoice;
 import com.university.model.Payment;
+import com.university.model.PaymentRefund;
 import com.university.model.Student;
 import com.university.util.DBConnection;
 
@@ -104,6 +105,7 @@ public class UniversityApplication {
                 case "15" -> listAccounts();
                 case "16" -> setAccountActive(session);
                 case "17" -> migrateLegacyPasswords();
+                case "18" -> listRefunds();
                 case "0" -> {
                     System.out.println("Goodbye!");
                     return;
@@ -134,6 +136,7 @@ public class UniversityApplication {
         System.out.println("15. List user accounts");
         System.out.println("16. Activate or deactivate user account");
         System.out.println("17. Migrate legacy password hashes");
+        System.out.println("18. View payment refund ledger");
         System.out.println("0. Exit");
     }
 
@@ -146,6 +149,7 @@ public class UniversityApplication {
             System.out.println("4. List invoice payments");
             System.out.println("5. Refund payment");
             System.out.println("6. Find payment by transaction reference");
+            System.out.println("7. View payment refund ledger");
             System.out.println("0. Exit");
             switch (readLine("Choose an option")) {
                 case "1" -> createInvoice();
@@ -154,6 +158,7 @@ public class UniversityApplication {
                 case "4" -> listInvoicePayments();
                 case "5" -> refundPayment();
                 case "6" -> findPayment();
+                case "7" -> listRefunds();
                 case "0" -> { return; }
                 default -> System.out.println("Invalid option.");
             }
@@ -390,8 +395,21 @@ public class UniversityApplication {
 
     private static void refundPayment() {
         try {
-            Payment payment = ACCOUNTING.refundPayment(readLong("Payment ID"));
-            System.out.println("Payment refunded: " + payment);
+            Payment payment = ACCOUNTING.refundPayment(
+                    readLong("Payment ID"), readAmount("Refund amount"),
+                    readLine("Refund reason"));
+            System.out.println("Refund recorded: " + payment);
+        } catch (SQLException e) {
+            printDatabaseError(e);
+        }
+    }
+
+    private static void listRefunds() {
+        try {
+            List<PaymentRefund> refunds =
+                    ACCOUNTING.findRefundsByPaymentId(readLong("Payment ID"));
+            if (refunds.isEmpty()) System.out.println("No refunds found.");
+            else refunds.forEach(System.out::println);
         } catch (SQLException e) {
             printDatabaseError(e);
         }

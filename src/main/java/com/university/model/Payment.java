@@ -11,6 +11,7 @@ public class Payment {
     private long invoiceId;
     private String transactionReference;
     private BigDecimal amount;
+    private BigDecimal refundedAmount = BigDecimal.ZERO;
     private String paymentMethod;
     private LocalDateTime paymentDate;
     private PaymentStatus status = PaymentStatus.SUCCESS;
@@ -58,6 +59,14 @@ public class Payment {
         this.amount = amount;
     }
 
+    public BigDecimal getRefundedAmount() {
+        return refundedAmount;
+    }
+
+    public void setRefundedAmount(BigDecimal refundedAmount) {
+        this.refundedAmount = refundedAmount;
+    }
+
     public String getPaymentMethod() {
         return paymentMethod;
     }
@@ -89,6 +98,7 @@ public class Payment {
                 ", invoiceId=" + invoiceId +
                 ", transactionReference='" + transactionReference + '\'' +
                 ", amount=" + amount +
+                ", refundedAmount=" + refundedAmount +
                 ", paymentMethod='" + paymentMethod + '\'' +
                 ", paymentDate=" + paymentDate +
                 ", status=" + status +

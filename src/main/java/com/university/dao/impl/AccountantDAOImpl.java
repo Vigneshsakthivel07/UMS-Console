@@ -5,6 +5,7 @@ import com.university.enums.InvoiceStatus;
 import com.university.enums.PaymentStatus;
 import com.university.model.FeeInvoice;
 import com.university.model.Payment;
+import com.university.model.PaymentRefund;
 import com.university.util.DBConnection;
 
 import java.math.BigDecimal;
@@ -17,6 +18,7 @@ import java.sql.Timestamp;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 
 public class AccountantDAOImpl implements AccountantDAO {
 
@@ -133,11 +135,13 @@ public class AccountantDAOImpl implements AccountantDAO {
     public List<Payment> findPaymentsByInvoiceId(long invoiceId) throws SQLException {
         List<Payment> payments = new ArrayList<>();
         String sql = """
-                SELECT payment_id, invoice_id, transaction_reference, amount,
-                       payment_method, payment_date, payment_status
-                FROM payments
-                WHERE invoice_id = ?
-                ORDER BY payment_date, payment_id
+                SELECT p.payment_id, p.invoice_id, p.transaction_reference, p.amount,
+                       p.payment_method, p.payment_date, p.payment_status,
+                       COALESCE((SELECT SUM(r.refund_amount) FROM payment_refunds r
+                                 WHERE r.payment_id = p.payment_id), 0.00) AS refunded_amount
+                FROM payments p
+                WHERE p.invoice_id = ?
+                ORDER BY p.payment_date, p.payment_id
                 """;
         try (Connection connection = DBConnection.getConnection();
              PreparedStatement statement = connection.prepareStatement(sql)) {
@@ -156,10 +160,12 @@ public class AccountantDAOImpl implements AccountantDAO {
             throw new SQLException("Transaction reference is required");
         }
         String sql = """
-                SELECT payment_id, invoice_id, transaction_reference, amount,
-                       payment_method, payment_date, payment_status
-                FROM payments
-                WHERE transaction_reference = ?
+                SELECT p.payment_id, p.invoice_id, p.transaction_reference, p.amount,
+                       p.payment_method, p.payment_date, p.payment_status,
+                       COALESCE((SELECT SUM(r.refund_amount) FROM payment_refunds r
+                                 WHERE r.payment_id = p.payment_id), 0.00) AS refunded_amount
+                FROM payments p
+                WHERE p.transaction_reference = ?
                 """;
         try (Connection connection = DBConnection.getConnection();
              PreparedStatement statement = connection.prepareStatement(sql)) {
@@ -172,7 +178,19 @@ public class AccountantDAOImpl implements AccountantDAO {
 
     @Override
     public Payment refundPayment(long paymentId) throws SQLException {
+        return refundPayment(paymentId, null, "Full refund");
+    }
+
+    @Override
+    public Payment refundPayment(long paymentId, BigDecimal amount, String reason)
+            throws SQLException {
         if (paymentId <= 0) throw new SQLException("A valid payment ID is required");
+        if (amount != null && amount.signum() <= 0) {
+            throw new SQLException("Refund amount must be greater than zero");
+        }
+        if (amount != null) validateCurrencyAmount(amount);
+        if (reason == null || reason.isBlank()) throw new SQLException("Refund reason is required");
+        if (reason.length() > 255) throw new SQLException("Refund reason cannot exceed 255 characters");
 
         try (Connection connection = DBConnection.getConnection()) {
             connection.setAutoCommit(false);
@@ -187,24 +205,24 @@ public class AccountantDAOImpl implements AccountantDAO {
                     }
                 }
 
-                BigDecimal invoiceTotal;
                 BigDecimal invoicePaid;
                 try (PreparedStatement statement = connection.prepareStatement(
-                        "SELECT total_amount, paid_amount FROM fee_invoices WHERE invoice_id = ? FOR UPDATE")) {
+                        "SELECT paid_amount FROM fee_invoices WHERE invoice_id = ? FOR UPDATE")) {
                     statement.setLong(1, invoiceId);
                     try (ResultSet result = statement.executeQuery()) {
                         if (!result.next()) throw new SQLException("Invoice not found: " + invoiceId);
-                        invoiceTotal = result.getBigDecimal("total_amount");
                         invoicePaid = result.getBigDecimal("paid_amount");
                     }
                 }
 
                 Payment payment;
                 try (PreparedStatement statement = connection.prepareStatement("""
-                        SELECT payment_id, invoice_id, transaction_reference, amount,
-                               payment_method, payment_date, payment_status
-                        FROM payments
-                        WHERE payment_id = ?
+                        SELECT p.payment_id, p.invoice_id, p.transaction_reference, p.amount,
+                               p.payment_method, p.payment_date, p.payment_status,
+                               COALESCE((SELECT SUM(r.refund_amount) FROM payment_refunds r
+                                         WHERE r.payment_id = p.payment_id), 0.00) AS refunded_amount
+                        FROM payments p
+                        WHERE p.payment_id = ?
                         FOR UPDATE
                         """)) {
                     statement.setLong(1, paymentId);
@@ -214,19 +232,41 @@ public class AccountantDAOImpl implements AccountantDAO {
                     }
                 }
                 if (payment.getStatus() != PaymentStatus.SUCCESS) {
-                    throw new SQLException("Only successful payments can be refunded");
+                    if (payment.getStatus() != PaymentStatus.PARTIALLY_REFUNDED) {
+                        throw new SQLException("Only successful or partially refunded payments can be refunded");
+                    }
                 }
 
-                BigDecimal refundedBalance = invoicePaid.subtract(payment.getAmount());
-                if (refundedBalance.signum() < 0 || refundedBalance.compareTo(invoiceTotal) > 0) {
+                BigDecimal refundable = payment.getAmount().subtract(payment.getRefundedAmount());
+                BigDecimal refundAmount = amount == null ? refundable : amount;
+                if (refundAmount.signum() <= 0 || refundAmount.compareTo(refundable) > 0) {
+                    throw new SQLException("Refund exceeds the payment's remaining refundable amount");
+                }
+                BigDecimal refundedBalance = invoicePaid.subtract(refundAmount);
+                if (refundedBalance.signum() < 0) {
                     throw new SQLException("Invoice balance is inconsistent; refund was not processed");
                 }
 
-                try (PreparedStatement statement = connection.prepareStatement(
-                        "UPDATE payments SET payment_status = 'REFUNDED' WHERE payment_id = ? AND payment_status = 'SUCCESS'")) {
+                BigDecimal newRefundedAmount = payment.getRefundedAmount().add(refundAmount);
+                boolean fullyRefunded = newRefundedAmount.compareTo(payment.getAmount()) == 0;
+                try (PreparedStatement statement = connection.prepareStatement("""
+                        INSERT INTO payment_refunds
+                            (payment_id, refund_reference, refund_amount, reason)
+                        VALUES (?, ?, ?, ?)
+                        """)) {
                     statement.setLong(1, paymentId);
-                    if (statement.executeUpdate() != 1) {
-                        throw new SQLException("Payment status changed; refund was not processed");
+                    statement.setString(2, "REF-" + UUID.randomUUID());
+                    statement.setBigDecimal(3, refundAmount);
+                    statement.setString(4, reason.trim());
+                    statement.executeUpdate();
+                }
+                if (fullyRefunded) {
+                    try (PreparedStatement statement = connection.prepareStatement(
+                            "UPDATE payments SET payment_status = 'REFUNDED' WHERE payment_id = ? AND payment_status = 'SUCCESS'")) {
+                        statement.setLong(1, paymentId);
+                        if (statement.executeUpdate() != 1) {
+                            throw new SQLException("Payment status changed; refund was not processed");
+                        }
                     }
                 }
 
@@ -246,7 +286,9 @@ public class AccountantDAOImpl implements AccountantDAO {
                 }
 
                 connection.commit();
-                payment.setStatus(PaymentStatus.REFUNDED);
+                payment.setRefundedAmount(newRefundedAmount);
+                payment.setStatus(fullyRefunded
+                        ? PaymentStatus.REFUNDED : PaymentStatus.PARTIALLY_REFUNDED);
                 return payment;
             } catch (SQLException | RuntimeException e) {
                 connection.rollback();
@@ -255,6 +297,32 @@ public class AccountantDAOImpl implements AccountantDAO {
                 connection.setAutoCommit(true);
             }
         }
+    }
+
+    @Override
+    public List<PaymentRefund> findRefundsByPaymentId(long paymentId) throws SQLException {
+            List<PaymentRefund> refunds = new ArrayList<>();
+            try (Connection connection = DBConnection.getConnection();
+                 PreparedStatement statement = connection.prepareStatement("""
+                         SELECT refund_id, payment_id, refund_reference, refund_amount,
+                                reason, refunded_at
+                         FROM payment_refunds
+                         WHERE payment_id = ?
+                         ORDER BY refunded_at, refund_id
+                         """)) {
+                statement.setLong(1, paymentId);
+                try (ResultSet rows = statement.executeQuery()) {
+                    while (rows.next()) {
+                        Timestamp refundedAt = rows.getTimestamp("refunded_at");
+                        refunds.add(new PaymentRefund(
+                                rows.getLong("refund_id"), rows.getLong("payment_id"),
+                                rows.getString("refund_reference"), rows.getBigDecimal("refund_amount"),
+                                rows.getString("reason"),
+                                refundedAt == null ? null : refundedAt.toLocalDateTime()));
+                    }
+                }
+            }
+        return refunds;
     }
 
     private FeeInvoice mapInvoice(ResultSet result) throws SQLException {
@@ -275,10 +343,15 @@ public class AccountantDAOImpl implements AccountantDAO {
         payment.setInvoiceId(result.getLong("invoice_id"));
         payment.setTransactionReference(result.getString("transaction_reference"));
         payment.setAmount(result.getBigDecimal("amount"));
+        payment.setRefundedAmount(result.getBigDecimal("refunded_amount"));
         payment.setPaymentMethod(result.getString("payment_method"));
         Timestamp paidAt = result.getTimestamp("payment_date");
         if (paidAt != null) payment.setPaymentDate(paidAt.toLocalDateTime());
-        payment.setStatus(PaymentStatus.valueOf(result.getString("payment_status")));
+        PaymentStatus status = PaymentStatus.valueOf(result.getString("payment_status"));
+        if (status == PaymentStatus.SUCCESS && payment.getRefundedAmount().signum() > 0) {
+            status = PaymentStatus.PARTIALLY_REFUNDED;
+        }
+        payment.setStatus(status);
         return payment;
     }
 
