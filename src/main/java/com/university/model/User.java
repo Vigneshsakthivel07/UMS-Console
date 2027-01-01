@@ -1,30 +1,41 @@
 package com.university.model;
 
 import com.university.enums.UserRole;
+import java.time.LocalDateTime;
 
 public abstract class User {
 
-    private int userId;
+    private long userId;
     private String username;
     private String passwordHash;
     private String fullName;
     private String email;
     private boolean active;
+    private LocalDateTime createdAt;
 
-    protected User(int userId, String username, String passwordHash, String fullName, String email) {
+    public User() {
+        this.active = true;
+    }
+
+    public User(long userId, String username, String passwordHash,
+                String fullName, String email) {
         this.userId = userId;
         this.username = username;
         this.passwordHash = passwordHash;
         this.fullName = fullName;
         this.email = email;
-        this.active = active;
+        this.active = true;
     }
 
-    public int getUserId() {
+    public abstract UserRole getRole();
+
+    public abstract String getDashboardName();
+
+    public long getUserId() {
         return userId;
     }
 
-    public void setUserId(int userId) {
+    public void setUserId(long userId) {
         this.userId = userId;
     }
 
@@ -68,18 +79,21 @@ public abstract class User {
         this.active = active;
     }
 
-    // Account activation and deactivation
-    public void activateAccount() {
-        this.active = true;
+    public LocalDateTime getCreatedAt() {
+        return createdAt;
     }
 
-    public void deactivateAccount() {
-        this.active = false;
+    public void setCreatedAt(LocalDateTime createdAt) {
+        this.createdAt = createdAt;
     }
 
-    // Abstract methods
-    public abstract UserRole getRole();
-
-    public abstract String getDashboardName();
-
+    @Override
+    public String toString() {
+        return "User{" +
+                "userId=" + userId +
+                ", username='" + username + '\'' +
+                ", role='" + getRole() + '\'' +
+                ", active=" + active +
+                '}';
+    }
 }

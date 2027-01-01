@@ -2,9 +2,16 @@ package com.university.model;
 
 import com.university.enums.UserRole;
 
-public class Admin extends User{
-    public Admin(int userId, String username, String passwordHash, String fullName, String email) {
-        super(userId, username, passwordHash, fullName, email);
+public class Admin extends User {
+
+    public Admin(int userId,
+                 String username,
+                 String passwordHash,
+                 String fullName,
+                 String email) {
+
+        super(userId, username, passwordHash,
+                fullName, email);
     }
 
     @Override
