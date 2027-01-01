@@ -4,14 +4,17 @@ import com.university.enums.UserRole;
 
 public class Accountant extends User {
 
-    private int accountantId;
+    private long accountantId;
 
-    public Accountant(int userId,
+    public Accountant() {
+    }
+
+    public Accountant(long userId,
                       String username,
                       String passwordHash,
                       String fullName,
                       String email,
-                      int accountantId) {
+                      long accountantId) {
 
         super(userId, username, passwordHash,
                 fullName, email);
@@ -19,11 +22,11 @@ public class Accountant extends User {
         this.accountantId = accountantId;
     }
 
-    public int getAccountantId() {
+    public long getAccountantId() {
         return accountantId;
     }
 
-    public void setAccountantId(int accountantId) {
+    public void setAccountantId(long accountantId) {
         this.accountantId = accountantId;
     }
 
@@ -37,7 +40,4 @@ public class Accountant extends User {
         return "Accountant Dashboard";
     }
 
-    public void managePayments() {
-        System.out.println("Managing student fee payments...");
-    }
 }
